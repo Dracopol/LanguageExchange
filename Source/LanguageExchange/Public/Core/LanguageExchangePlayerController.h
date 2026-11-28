@@ -19,6 +19,12 @@ public:
 	// Setup
 	ALanguageExchangePlayerController();
 
+	// Functions
+
+	// Null when not spawned (e.g. without a headset, or the labels for a remote viewer)
+	ALanguageExchangeDetectionLabels* GetDetectionLabels() const { return DetectionLabels; }
+	ALanguageExchangePointer* GetPointer() const { return Pointer; }
+
 protected:
 	// Setup
 	virtual void BeginPlay() override;
@@ -33,6 +39,7 @@ private:
 	void HandleSecondaryPress();
 
 	// Functions
+	void StartRemoteViewer();
 	void StartMixedReality() const;
 	void StartPassthrough() const;
 	void StartDepthSensing() const;

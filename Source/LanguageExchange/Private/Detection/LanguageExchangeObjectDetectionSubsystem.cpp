@@ -24,6 +24,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Multiplayer/LanguageExchangeMultiplayerSettings.h"
 #include "NNEModelData.h"
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
@@ -142,6 +143,13 @@ namespace LanguageExchange::Detection
 void ULanguageExchangeObjectDetectionSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+
+	// A remote viewer sees the host's camera and detections instead
+	if (InWorld.GetNetMode() == NM_Client && GetDefault<ULanguageExchangeMultiplayerSettings>()->IsRemoteView())
+	{
+		UE_LOG(LogLanguageExchange, Log, TEXT("Remote viewer: no detection of its own"));
+		return;
+	}
 
 	OpenCamera();
 	LoadModelAsync();
@@ -269,6 +277,44 @@ FText ULanguageExchangeObjectDetectionSubsystem::GetStatusText() const
 		return LOCTEXT("LoadingModel", "Loading the detection model...");
 	}
 	return FText::GetEmpty();
+}
+
+bool ULanguageExchangeObjectDetectionSubsystem::TryGetCameraPose(FTransform& OutCameraPose) const
+{
+	return IsValid(CameraSource) && CameraSource->TryGetCameraPose(OutCameraPose);
+}
+
+bool ULanguageExchangeObjectDetectionSubsystem::TryGetImageRay(const FVector2D& NormalizedImagePoint,
+	const FTransform& CameraPose, FVector& OutOrigin, FVector& OutDirection) const
+{
+	return IsValid(CameraSource)
+		&& CameraSource->TryGetImageRay(NormalizedImagePoint, CameraPose, OutOrigin, OutDirection);
+}
+
+UTexture* ULanguageExchangeObjectDetectionSubsystem::GetViewTexture() const
+{
+	return GetCameraTexture();
+}
+
+FIntPoint ULanguageExchangeObjectDetectionSubsystem::GetViewSizePixels() const
+{
+	return GetCameraSizePixels();
+}
+
+TConstArrayView<FLanguageExchangeDetection> ULanguageExchangeObjectDetectionSubsystem::GetViewDetections() const
+{
+	return Detections;
+}
+
+FText ULanguageExchangeObjectDetectionSubsystem::GetViewStatusText() const
+{
+	const FText StatusText = GetStatusText();
+	if (!StatusText.IsEmpty())
+	{
+		return StatusText;
+	}
+	return FText::Format(LOCTEXT("InferenceTime", "Inference {0} ms"),
+		FText::AsNumber(FMath::RoundToInt(InferenceMilliseconds)));
 }
 
 bool ULanguageExchangeObjectDetectionSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const

@@ -14,11 +14,14 @@ namespace LanguageExchange::Multiplayer
 
 class UNetDriver;
 
+DECLARE_MULTICAST_DELEGATE(FOnRecenter);
+
 // Hosting and joining a session on the local network, with the controller's A and B buttons (H and J on a keyboard):
 // in the idle state A hosts (the current level starts listening; other players find it through LAN discovery) and B
 // searches for a host and joins it. While connected, A recenters: the host stands 1.5 m on one side of the origin and
 // the guest on the other, facing each other, which roughly lines the two rooms up until shared spatial anchors do it
-// properly. The command line option -LanRole=host or -LanRole=join starts hosting or joining right away (for tests).
+// properly; in remote view (see ULanguageExchangeMultiplayerSettings), A brings the viewer's screen in front of them
+// instead. The command line option -LanRole=host or -LanRole=join starts hosting or joining right away (for tests).
 // A game instance subsystem, so it lasts through the level change when joining.
 UCLASS()
 class ULanguageExchangeSessionSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
@@ -26,6 +29,11 @@ class ULanguageExchangeSessionSubsystem : public UGameInstanceSubsystem, public 
 	GENERATED_BODY()
 
 public:
+	// Events
+
+	// The local player recentered (A while connected)
+	FOnRecenter OnRecenter;
+
 	// Setup
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;

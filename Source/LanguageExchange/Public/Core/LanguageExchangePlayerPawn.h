@@ -27,6 +27,13 @@ public:
 	// The local player's beams (see ALanguageExchangePointer), sent with the presence
 	void SetLocalPointerRays(const FLanguageExchangePointerRay& LeftRay, const FLanguageExchangePointerRay& RightRay);
 
+	// Remote view: where the local viewer points on the host's screen (see ALanguageExchangeRemoteView), sent with the
+	// presence
+	void SetLocalScreenPointer(bool bIsPointing, const FVector2D& ImagePoint, uint32 FrameNumber);
+
+	// As sent by the player's machine (on other machines: as last received)
+	const FLanguageExchangePlayerPresence& GetPresence() const { return Presence; }
+
 	// Moves the tracking origin so the head is at this place in the world (its height stays), looking towards the
 	// target; everything the headset tracks moves along
 	void MoveHeadTo(const FVector& HeadLocation, const FVector& LookTarget);
@@ -101,6 +108,9 @@ private:
 
 	FLanguageExchangePointerRay LocalLeftPointerRay;
 	FLanguageExchangePointerRay LocalRightPointerRay;
+	bool bIsLocalScreenPointing = false;
+	FVector2D LocalScreenPoint = FVector2D::ZeroVector;
+	uint32 LocalScreenFrameNumber = 0;
 	FTimerHandle PresenceTimerHandle;
 	FTimerHandle StatusTimerHandle;
 	bool bHasShownRemotePresence = false;

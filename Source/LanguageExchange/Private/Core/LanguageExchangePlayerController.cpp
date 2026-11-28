@@ -5,6 +5,8 @@
 #include "HeadMountedDisplayFunctionLibrary.h"
 #include "LanguageExchange.h"
 #include "MRUtilityKitSubsystem.h"
+#include "Detection/LanguageExchangeObjectDetectionSubsystem.h"
+#include "Multiplayer/LanguageExchangeMultiplayerSettings.h"
 #include "Multiplayer/LanguageExchangeSessionSubsystem.h"
 #include "OculusXRPassthroughSubsystem.h"
 #include "Pointing/LanguageExchangePointer.h"
@@ -25,6 +27,13 @@ void ALanguageExchangePlayerController::BeginPlay()
 	// A listen server also has the other players' controllers; only the local player gets set up
 	if (!IsLocalController())
 	{
+		return;
+	}
+
+	// A remote viewer sits in a dark space and watches the host's room on a screen (ALanguageExchangeRemoteView)
+	if (GetNetMode() == NM_Client && GetDefault<ULanguageExchangeMultiplayerSettings>()->IsRemoteView())
+	{
+		StartRemoteViewer();
 		return;
 	}
 
@@ -54,6 +63,7 @@ void ALanguageExchangePlayerController::BeginPlay()
 		if (DetectionWidgetClass != nullptr)
 		{
 			DetectionWidget = CreateWidget<ULanguageExchangeDetectionWidget>(this, DetectionWidgetClass);
+			DetectionWidget->SetView(GetWorld()->GetSubsystem<ULanguageExchangeObjectDetectionSubsystem>());
 			DetectionWidget->AddToViewport();
 		}
 	}
@@ -105,6 +115,26 @@ void ALanguageExchangePlayerController::HandlePrimaryPress()
 void ALanguageExchangePlayerController::HandleSecondaryPress()
 {
 	GetGameInstance()->GetSubsystem<ULanguageExchangeSessionSubsystem>()->PressSecondaryButton();
+}
+
+void ALanguageExchangePlayerController::StartRemoteViewer()
+{
+	// The passthrough layer outlives levels, so it's still on from before joining
+	if (UOculusXRPassthroughSubsystem* const PassthroughSubsystem =
+		UOculusXRPassthroughSubsystem::GetPassthroughSubsystem(GetWorld()))
+	{
+		PassthroughSubsystem->DestroyPersistentPassthrough();
+	}
+	UE_LOG(LogLanguageExchange, Log, TEXT("Remote viewer: dark space, watching the host's camera"));
+
+	// For pointing at the screen; the remote view registers itself with it once it has arrived
+	if (PointerClass != nullptr)
+	{
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.Owner = this;
+		Pointer = GetWorld()->SpawnActor<ALanguageExchangePointer>(PointerClass, SpawnParameters);
+		Pointer->SetTracesSurfaces(false);
+	}
 }
 
 void ALanguageExchangePlayerController::StartMixedReality() const

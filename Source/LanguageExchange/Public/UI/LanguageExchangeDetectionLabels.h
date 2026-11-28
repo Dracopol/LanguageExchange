@@ -42,6 +42,12 @@ public:
 	// Shows these objects in the pointed colour, all others in the normal one
 	void SetPointedLabels(TConstArrayView<int32> LabelIds);
 
+	// The objects the partner points at (remote view), shown in the partner's colour unless the local player points at
+	// them too
+	void SetPartnerPointedLabels(TConstArrayView<int32> LabelIds);
+
+	bool TryGetLabelClassName(int32 LabelId, FString& OutClassName) const;
+
 protected:
 	// Setup
 	virtual void BeginPlay() override;
@@ -58,6 +64,7 @@ private:
 	void UpdateTrackedLabel(FLanguageExchangeTrackedLabel& TrackedLabel, const FLanguageExchangeDetection& Detection,
 		const TOptional<float>& MeasuredDistanceCentimeters, double NowSeconds) const;
 	void ShowTrackedLabel(const FLanguageExchangeTrackedLabel& TrackedLabel) const;
+	const FLinearColor& GetLabelColor(const FLanguageExchangeTrackedLabel& TrackedLabel) const;
 	LanguageExchange::UserInterface::FLabelPlacement ComputePlacement(const FLanguageExchangeDetection& Detection,
 		float DistanceCentimeters) const;
 	TOptional<float> MeasureDistanceCentimeters(const FLanguageExchangeDetection& Detection) const;
@@ -129,6 +136,10 @@ private:
 	// For objects a pointer ray points at
 	UPROPERTY(EditDefaultsOnly, Category = "LanguageExchange|Labels")
 	FLinearColor PointedColor = FLinearColor(1.0f, 0.8f, 0.1f);
+
+	// For objects the partner points at (remote view); the colour of the partner's beams
+	UPROPERTY(EditDefaultsOnly, Category = "LanguageExchange|Labels")
+	FLinearColor PartnerPointedColor = FLinearColor(0.3f, 0.75f, 1.0f);
 
 	// How far outside its frame a ray may pass and still point at an object, at 1 m along the ray; grows with
 	// distance (3 cm at 1 m is an angle of about 1.7 degrees)

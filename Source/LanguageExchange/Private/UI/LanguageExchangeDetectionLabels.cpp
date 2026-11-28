@@ -178,6 +178,26 @@ void ALanguageExchangeDetectionLabels::SetPointedLabels(const TConstArrayView<in
 	}
 }
 
+void ALanguageExchangeDetectionLabels::SetPartnerPointedLabels(const TConstArrayView<int32> LabelIds)
+{
+	for (FLanguageExchangeTrackedLabel& TrackedLabel : TrackedLabels)
+	{
+		TrackedLabel.bIsPointedByPartner = LabelIds.Contains(TrackedLabel.Id);
+	}
+}
+
+bool ALanguageExchangeDetectionLabels::TryGetLabelClassName(const int32 LabelId, FString& OutClassName) const
+{
+	const FLanguageExchangeTrackedLabel* const TrackedLabel = TrackedLabels.FindByPredicate(
+		[LabelId](const FLanguageExchangeTrackedLabel& Candidate) { return Candidate.Id == LabelId; });
+	if (TrackedLabel == nullptr)
+	{
+		return false;
+	}
+	OutClassName = TrackedLabel->ShownClassName;
+	return true;
+}
+
 void ALanguageExchangeDetectionLabels::HandleDetectionsChange(
 	const TConstArrayView<FLanguageExchangeDetection> Detections)
 {
@@ -326,7 +346,7 @@ void ALanguageExchangeDetectionLabels::UpdateTrackedLabel(FLanguageExchangeTrack
 void ALanguageExchangeDetectionLabels::ShowTrackedLabel(const FLanguageExchangeTrackedLabel& TrackedLabel) const
 {
 	const LanguageExchange::UserInterface::FLabelPlacement& Placement = TrackedLabel.ShownPlacement;
-	const FLinearColor& Color = TrackedLabel.bIsPointed ? PointedColor : HighlightColor;
+	const FLinearColor& Color = GetLabelColor(TrackedLabel);
 
 	// Widget units are pixels: stretch the frame to the object's size, and give the line the same thickness in the
 	// room on all four edges
@@ -351,6 +371,21 @@ void ALanguageExchangeDetectionLabels::ShowTrackedLabel(const FLanguageExchangeT
 	{
 		LabelWidget->SetLabel(TrackedLabel.LabelText, Color);
 	}
+}
+
+const FLinearColor& ALanguageExchangeDetectionLabels::GetLabelColor(
+	const FLanguageExchangeTrackedLabel& TrackedLabel) const
+{
+	// The local player's own pointing wins over the partner's
+	if (TrackedLabel.bIsPointed)
+	{
+		return PointedColor;
+	}
+	if (TrackedLabel.bIsPointedByPartner)
+	{
+		return PartnerPointedColor;
+	}
+	return HighlightColor;
 }
 
 LanguageExchange::UserInterface::FLabelPlacement ALanguageExchangeDetectionLabels::ComputePlacement(

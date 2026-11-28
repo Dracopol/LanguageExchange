@@ -110,6 +110,49 @@ Part 1 (done in code):
   and `... -LanRole=join ...`; both logs show "Session: Joined" / "Showing another player" (tested: works).
 - Quest serials: `2G0YC5ZGB900SB` (the original headset) and `2G0YC5ZGB900WS`. Install on one with
   `RunUAT BuildCookRun ... -skipbuild -skipcook -skipstage -deploy -NoObbs -device=<serial>`.
+Shared-room alignment was parked (recentering by standing 3 m apart was too rough; anchors need more setup); the
+prototype went remote instead.
+
+### Remote view (branch `feature/remote-view`, current)
+
+The host is the room (passthrough, detection, labels); the joiner is a viewer in a dark space who sees the host's
+camera with its detections on a floating screen. One-way, same Wi-Fi, no voice yet. On/off and tuning:
+`ULanguageExchangeMultiplayerSettings` (Project Settings > LanguageExchange > Multiplayer: `bIsRemoteView`, video
+10 frames/s, 640 x 480, JPEG quality 70, port 47811, screen 160 cm wide at 150 cm).
+- `ALanguageExchangeRemoteView`: spawned by the game mode on the host, replicated (always relevant). Host side: once
+  the level listens, opens the video port (`FVideoSender`); while a viewer asks (a UDP hello every second, dropped
+  after 3 s of silence), draws the detection subsystem's camera texture into a 640 x 480 render target, reads it
+  back, compresses it as JPEG on the thread pool (`IImageWrapper`, ~2-4 ms on PC) and sends it in pieces of 1200
+  bytes (`VideoProtocol.h`; a frame missing a piece is dropped). Replicates `RoomDetections`. Viewer side
+  (`FVideoReceiver`): sends hellos to the server connection's address, reassembles and decodes frames on the thread
+  pool, updates a transient texture, and shows it on `ScreenComponent` (a world-space
+  `ULanguageExchangeDetectionWidget`, 1280 x 960) placed in front of the eyes; A (the session's `OnRecenter`) brings it
+  back in front.
+- `ILanguageExchangeCameraView`: what `ULanguageExchangeDetectionWidget` draws (texture, size, detections, status),
+  implemented by the detection subsystem (PC overlay) and the remote view (viewer's screen).
+- Viewer mode (`NM_Client` + remote view): the player controller destroys the persistent passthrough (it outlives
+  the level change) and spawns no labels or pointer; the detection subsystem doesn't start; the pawn doesn't show the
+  other player's presence (positions from another room).
+- PC test: `-LanRole=host` and `-LanRole=join` with `-nohmd`: the host streams its webcam; tested: 9.8 frames/s,
+  9 KB per frame, no incomplete frames, image and boxes on the viewer's screen.
+- Quest 3 (room headset, detection running): 8 frames/s (one frame in flight at a time), 24-30 KB per frame,
+  compressing 6 ms; detection ~150 ms per run.
+- Screen placement: it follows the view until the first image (placing it once at join put it on the floor: the
+  camera isn't at the head yet in the new level), then stays; A and Meta's recenter (`FCoreDelegates::
+  VRHeadsetRecenter`, handled 0.5 s later) put it where the player looks, pitch included, edges level.
+- Testing alone: keep the room headset running while it's held in the hand (no face on the proximity sensor):
+  `adb -s <serial> shell am broadcast -a com.oculus.vrpowermanager.prox_close`; undo with
+  `... -a com.oculus.vrpowermanager.automation_disable` (also undone by a reboot).
+- Pointing (step 3): the viewer gets a pointer too (no surface tracing: the viewer's own room isn't what they see);
+  the remote view registers with it (`SetRemoteView`) and its beams end on the screen (`TryFindScreenPoint`, via
+  `UWidgetComponent::GetLocalHitLocation`, then into the image the widget fits and centres). The box under the
+  point turns yellow on the screen (`GetViewHighlightedDetectionIndex`). The point (normalised to the image) and the
+  number of the frame on the screen go to the host in the presence (`bIsPointingAtScreen`, `ScreenPoint`,
+  `ScreenFrameNumber`). The host keeps the camera pose of its last 32 frames (`FramePoses`), turns the point into a
+  ray (`TryGetImageRay`), and shows a blue dot where it meets a shown object's frame (that label turns blue:
+  `SetPartnerPointedLabels`) or the depth surface. Logged: "Remote view: the partner points at <class>".
+- Next: whatever the interaction design asks for (e.g. confirming the word).
+
 Later: remote play (different networks): needs a relay/NAT traversal service (Meta Platform SDK or Epic Online
 Services P2P; the launcher engine can't build dedicated servers), voice chat, possibly video of the room (camera
 images leave the headset) and the partner's hands as virtual hands. The replicated game state carries over; only the

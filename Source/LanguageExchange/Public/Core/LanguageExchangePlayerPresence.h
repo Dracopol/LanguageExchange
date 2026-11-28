@@ -24,4 +24,15 @@ struct FLanguageExchangePlayerPresence
 
 	UPROPERTY()
 	FLanguageExchangePointerRay RightPointer;
+
+	// Remote view: where the viewer points on the screen, normalised to the image (0..1, top left at 0), and which of
+	// the host's video frames was showing; that frame's camera pose turns the point into a ray in the host's room
+	UPROPERTY()
+	bool bIsPointingAtScreen = false;
+
+	UPROPERTY()
+	FVector2D ScreenPoint = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	uint32 ScreenFrameNumber = 0;
 };

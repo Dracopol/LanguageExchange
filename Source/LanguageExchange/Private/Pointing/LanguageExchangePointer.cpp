@@ -10,6 +10,7 @@
 #include "HeadMountedDisplayTypes.h"
 #include "IXRTrackingSystem.h"
 #include "MRUtilityKitSubsystem.h"
+#include "Multiplayer/LanguageExchangeRemoteView.h"
 #include "OculusXRInputFunctionLibrary.h"
 #include "Pointing/LanguageExchangeBeamComponent.h"
 #include "UI/LanguageExchangeDetectionLabels.h"
@@ -34,9 +35,14 @@ void ALanguageExchangePointer::Tick(const float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	ALanguageExchangeDetectionLabels* const Labels = DetectionLabels.Get();
+	ALanguageExchangeRemoteView* const View = RemoteView.Get();
 	TArray<int32, TInlineAllocator<2>> PointedLabelIds;
-	const FLanguageExchangePointerRay LeftRay = ComputePointerRay(EControllerHand::Left, Labels, PointedLabelIds);
-	const FLanguageExchangePointerRay RightRay = ComputePointerRay(EControllerHand::Right, Labels, PointedLabelIds);
+	// If both hands point at the screen, the right one counts (it's computed last)
+	TOptional<FVector2D> ScreenPoint;
+	const FLanguageExchangePointerRay LeftRay =
+		ComputePointerRay(EControllerHand::Left, Labels, View, PointedLabelIds, ScreenPoint);
+	const FLanguageExchangePointerRay RightRay =
+		ComputePointerRay(EControllerHand::Right, Labels, View, PointedLabelIds, ScreenPoint);
 
 	const FVector ViewLocation = GetViewLocation();
 	LeftBeamComponent->ShowBeam(LeftRay, ViewLocation);
@@ -45,6 +51,10 @@ void ALanguageExchangePointer::Tick(const float DeltaSeconds)
 	if (Labels != nullptr)
 	{
 		Labels->SetPointedLabels(PointedLabelIds);
+	}
+	if (View != nullptr)
+	{
+		View->SetPointedScreenPoint(ScreenPoint);
 	}
 
 	// Shared with the other players
@@ -59,8 +69,19 @@ void ALanguageExchangePointer::SetDetectionLabels(ALanguageExchangeDetectionLabe
 	DetectionLabels = InDetectionLabels;
 }
 
+void ALanguageExchangePointer::SetRemoteView(ALanguageExchangeRemoteView* const InRemoteView)
+{
+	RemoteView = InRemoteView;
+}
+
+void ALanguageExchangePointer::SetTracesSurfaces(const bool bInTracesSurfaces)
+{
+	bTracesSurfaces = bInTracesSurfaces;
+}
+
 FLanguageExchangePointerRay ALanguageExchangePointer::ComputePointerRay(const EControllerHand Hand,
-	const ALanguageExchangeDetectionLabels* const Labels, TArray<int32, TInlineAllocator<2>>& OutPointedLabelIds) const
+	const ALanguageExchangeDetectionLabels* const Labels, const ALanguageExchangeRemoteView* const View,
+	TArray<int32, TInlineAllocator<2>>& OutPointedLabelIds, TOptional<FVector2D>& OutScreenPoint) const
 {
 	FLanguageExchangePointerRay Ray;
 	FVector Origin;
@@ -73,13 +94,22 @@ FLanguageExchangePointerRay ALanguageExchangePointer::ComputePointerRay(const EC
 	Ray.Origin = Origin;
 	Ray.Direction = Direction;
 
-	// The beam ends on the shown object it points at, else on the real surface it hits, else in the air
+	// The beam ends on the shown object it points at, else on the remote view's screen, else on the real surface it
+	// hits, else in the air
 	int32 PointedLabelId = INDEX_NONE;
 	double ObjectDistance = 0.0;
+	FVector2D ScreenPoint;
+	double ScreenDistance = 0.0;
 	if (Labels != nullptr && Labels->TryFindPointedLabel(Origin, Direction, PointedLabelId, ObjectDistance))
 	{
 		OutPointedLabelIds.Add(PointedLabelId);
 		Ray.LengthCentimeters = static_cast<float>(ObjectDistance);
+		Ray.bHasEnd = true;
+	}
+	else if (View != nullptr && View->TryFindScreenPoint(Origin, Direction, ScreenPoint, ScreenDistance))
+	{
+		OutScreenPoint = ScreenPoint;
+		Ray.LengthCentimeters = static_cast<float>(ScreenDistance);
 		Ray.bHasEnd = true;
 	}
 	else if (const TOptional<double> SurfaceDistance = TraceSurfaceCentimeters(Origin, Direction))
@@ -126,7 +156,7 @@ TOptional<double> ALanguageExchangePointer::TraceSurfaceCentimeters(const FVecto
 	const FVector& Direction) const
 {
 	UMRUKSubsystem* const MixedRealitySubsystem = GetMixedRealitySubsystem();
-	if (!IsValid(MixedRealitySubsystem)
+	if (!bTracesSurfaces || !IsValid(MixedRealitySubsystem)
 		|| MixedRealitySubsystem->EnvironmentRaycasterStatus() != EMRUKEnvironmentRaycasterStatus::Ready)
 	{
 		return {};

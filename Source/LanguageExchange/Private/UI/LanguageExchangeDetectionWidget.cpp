@@ -1,7 +1,5 @@
 #include "UI/LanguageExchangeDetectionWidget.h"
 
-#include "Detection/LanguageExchangeObjectDetectionSubsystem.h"
-#include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/Texture.h"
@@ -26,15 +24,12 @@ void ULanguageExchangeDetectionWidget::NativeConstruct()
 
 	// Only draws; clicks go through to the game
 	SetVisibility(ESlateVisibility::HitTestInvisible);
+	CameraBrush.DrawAs = ESlateBrushDrawType::Image;
+}
 
-	DetectionSubsystem = GetWorld()->GetSubsystem<ULanguageExchangeObjectDetectionSubsystem>();
-	ensureMsgf(DetectionSubsystem.IsValid(),
-		TEXT("The detection widget needs a game world with the detection subsystem"));
-	if (DetectionSubsystem.IsValid() && IsValid(DetectionSubsystem->GetCameraTexture()))
-	{
-		CameraBrush.SetResourceObject(DetectionSubsystem->GetCameraTexture());
-		CameraBrush.DrawAs = ESlateBrushDrawType::Image;
-	}
+void ULanguageExchangeDetectionWidget::SetView(const TScriptInterface<ILanguageExchangeCameraView>& InView)
+{
+	View = TWeakInterfacePtr<ILanguageExchangeCameraView>(InView.GetObject());
 }
 
 int32 ULanguageExchangeDetectionWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
@@ -44,8 +39,8 @@ int32 ULanguageExchangeDetectionWidget::NativePaint(const FPaintArgs& Args, cons
 	const int32 BaseLayerId = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId,
 		InWidgetStyle, bParentEnabled);
 
-	const ULanguageExchangeObjectDetectionSubsystem* const Subsystem = DetectionSubsystem.Get();
-	if (!IsValid(Subsystem))
+	const ILanguageExchangeCameraView* const CameraView = View.Get();
+	if (CameraView == nullptr)
 	{
 		return BaseLayerId;
 	}
@@ -57,9 +52,15 @@ int32 ULanguageExchangeDetectionWidget::NativePaint(const FPaintArgs& Args, cons
 	// Camera image, as large as fits and centred; detection bounds are relative to it
 	const FVector2D WidgetSize = AllottedGeometry.GetLocalSize();
 	FBox2D ImageRect(FVector2D::ZeroVector, WidgetSize);
-	const FIntPoint CameraSizePixels = Subsystem->GetCameraSizePixels();
-	if (IsValid(Subsystem->GetCameraTexture()) && CameraSizePixels.X > 0 && CameraSizePixels.Y > 0)
+	UTexture* const CameraTexture = CameraView->GetViewTexture();
+	const FIntPoint CameraSizePixels = CameraView->GetViewSizePixels();
+	if (IsValid(CameraTexture) && CameraSizePixels.X > 0 && CameraSizePixels.Y > 0)
 	{
+		if (CameraBrush.GetResourceObject() != CameraTexture)
+		{
+			CameraBrush.SetResourceObject(CameraTexture);
+		}
+
 		const FVector2D CameraSize(CameraSizePixels);
 		const double Scale = FMath::Min(WidgetSize.X / CameraSize.X, WidgetSize.Y / CameraSize.Y);
 		const FVector2D ImageSize = CameraSize * Scale;
@@ -73,35 +74,37 @@ int32 ULanguageExchangeDetectionWidget::NativePaint(const FPaintArgs& Args, cons
 	FNumberFormattingOptions ConfidenceFormat;
 	ConfidenceFormat.MinimumFractionalDigits = 2;
 	ConfidenceFormat.MaximumFractionalDigits = 2;
-	for (const FLanguageExchangeDetection& Detection : Subsystem->GetDetections())
+	const TConstArrayView<FLanguageExchangeDetection> Detections = CameraView->GetViewDetections();
+	const int32 HighlightedIndex = CameraView->GetViewHighlightedDetectionIndex();
+	for (int32 Index = 0; Index < Detections.Num(); ++Index)
 	{
+		const FLanguageExchangeDetection& Detection = Detections[Index];
+		const FLinearColor& Color = Index == HighlightedIndex ? HighlightedBoxColor : BoxColor;
 		const FBox2D Bounds(ImageRect.Min + Detection.NormalizedBounds.Min * ImageRect.GetSize(),
 			ImageRect.Min + Detection.NormalizedBounds.Max * ImageRect.GetSize());
-		PaintBox(OutDrawElements, AllottedGeometry, BoxLayerId, Bounds);
+		PaintBox(OutDrawElements, AllottedGeometry, BoxLayerId, Bounds, Color);
 
 		// Name above the box, or inside it when the box touches the top
 		const FText Label = FText::Format(LOCTEXT("DetectionLabel", "{0} {1}"),
 			FText::FromString(Detection.ClassName), FText::AsNumber(Detection.Confidence, &ConfidenceFormat));
 		const double LabelHeight = MeasureLabel(Label).Y;
 		const FVector2D LabelTopLeft(Bounds.Min.X, FMath::Max(Bounds.Min.Y - LabelHeight, ImageRect.Min.Y));
-		PaintLabel(OutDrawElements, AllottedGeometry, LabelLayerId, Label, LabelTopLeft, BoxColor);
+		PaintLabel(OutDrawElements, AllottedGeometry, LabelLayerId, Label, LabelTopLeft, Color);
 	}
 
-	FText StatusLine = Subsystem->GetStatusText();
-	if (StatusLine.IsEmpty())
+	const FText StatusLine = CameraView->GetViewStatusText();
+	if (!StatusLine.IsEmpty())
 	{
-		StatusLine = FText::Format(LOCTEXT("InferenceTime", "Inference {0} ms"),
-			FText::AsNumber(FMath::RoundToInt(Subsystem->GetInferenceMilliseconds())));
+		PaintLabel(OutDrawElements, AllottedGeometry, LabelLayerId, StatusLine,
+			LanguageExchange::UserInterface::StatusPosition, FLinearColor::White);
 	}
-	PaintLabel(OutDrawElements, AllottedGeometry, LabelLayerId, StatusLine,
-		LanguageExchange::UserInterface::StatusPosition, FLinearColor::White);
 
 	// Labels use two layers: background and text
 	return LabelLayerId + 1;
 }
 
 void ULanguageExchangeDetectionWidget::PaintBox(FSlateWindowElementList& OutDrawElements,
-	const FGeometry& AllottedGeometry, const int32 LayerId, const FBox2D& Bounds) const
+	const FGeometry& AllottedGeometry, const int32 LayerId, const FBox2D& Bounds, const FLinearColor& Color) const
 {
 	TArray<FVector2f> Corners;
 	Corners.Add(FVector2f(Bounds.Min.X, Bounds.Min.Y));
@@ -110,7 +113,7 @@ void ULanguageExchangeDetectionWidget::PaintBox(FSlateWindowElementList& OutDraw
 	Corners.Add(FVector2f(Bounds.Min.X, Bounds.Max.Y));
 	Corners.Add(FVector2f(Bounds.Min.X, Bounds.Min.Y));
 	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), MoveTemp(Corners),
-		ESlateDrawEffect::None, BoxColor, true, BoxThickness);
+		ESlateDrawEffect::None, Color, true, BoxThickness);
 }
 
 void ULanguageExchangeDetectionWidget::PaintLabel(FSlateWindowElementList& OutDrawElements,

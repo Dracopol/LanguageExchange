@@ -34,6 +34,7 @@ struct FLanguageExchangeTrackedLabel
 
 	double LastSeenSeconds = 0.0;
 
-	// A pointer ray points at it (shown in another colour)
+	// The local player's pointer, or the partner's (remote view), points at it; shown in other colours
 	bool bIsPointed = false;
+	bool bIsPointedByPartner = false;
 };

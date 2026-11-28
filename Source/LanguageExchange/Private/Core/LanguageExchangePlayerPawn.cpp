@@ -6,6 +6,7 @@
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "LanguageExchange.h"
+#include "Multiplayer/LanguageExchangeMultiplayerSettings.h"
 #include "Multiplayer/LanguageExchangeSessionSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "Pointing/LanguageExchangeBeamComponent.h"
@@ -93,6 +94,14 @@ void ALanguageExchangePlayerPawn::SetLocalPointerRays(const FLanguageExchangePoi
 	LocalRightPointerRay = RightRay;
 }
 
+void ALanguageExchangePlayerPawn::SetLocalScreenPointer(const bool bIsPointing, const FVector2D& ImagePoint,
+	const uint32 FrameNumber)
+{
+	bIsLocalScreenPointing = bIsPointing;
+	LocalScreenPoint = ImagePoint;
+	LocalScreenFrameNumber = FrameNumber;
+}
+
 void ALanguageExchangePlayerPawn::MoveHeadTo(const FVector& HeadLocation, const FVector& LookTarget)
 {
 	// The camera's relative transform is the head in tracking space; the pawn is the tracking origin. Turn the pawn
@@ -151,6 +160,9 @@ void ALanguageExchangePlayerPawn::HandlePresenceTimer()
 	NewPresence.HeadLocation = CameraComponent->GetComponentLocation();
 	NewPresence.LeftPointer = LocalLeftPointerRay;
 	NewPresence.RightPointer = LocalRightPointerRay;
+	NewPresence.bIsPointingAtScreen = bIsLocalScreenPointing;
+	NewPresence.ScreenPoint = LocalScreenPoint;
+	NewPresence.ScreenFrameNumber = LocalScreenFrameNumber;
 	ServerSetPresence(NewPresence);
 }
 
@@ -181,6 +193,12 @@ void ALanguageExchangePlayerPawn::ServerSetPresence_Implementation(const FLangua
 
 void ALanguageExchangePlayerPawn::ShowRemotePresence()
 {
+	// In remote view the players are in different rooms, so positions in one mean nothing in the other
+	if (GetDefault<ULanguageExchangeMultiplayerSettings>()->IsRemoteView())
+	{
+		return;
+	}
+
 	if (!bHasShownRemotePresence)
 	{
 		UE_LOG(LogLanguageExchange, Log, TEXT("Showing another player (head at %s)"),

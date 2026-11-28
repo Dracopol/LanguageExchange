@@ -10,6 +10,7 @@
 #include "LanguageExchange.h"
 #include "Misc/CommandLine.h"
 #include "Multiplayer/LanDiscovery.h"
+#include "Multiplayer/LanguageExchangeMultiplayerSettings.h"
 
 #define LOCTEXT_NAMESPACE "LanguageExchangeSessionSubsystem"
 
@@ -167,11 +168,17 @@ FText ULanguageExchangeSessionSubsystem::GetStatusText() const
 		return FText::Format(LOCTEXT("Connecting", "Connecting to {0}..."), FText::FromString(HostAddress));
 	case ELanguageExchangeSessionState::Hosting:
 	case ELanguageExchangeSessionState::Joined:
-		if (GetPlayerCount() >= LanguageExchange::Multiplayer::FullPlayerCount)
+		if (GetPlayerCount() < LanguageExchange::Multiplayer::FullPlayerCount)
+		{
+			return FText::Format(LOCTEXT("Waiting", "Hosting at {0}  |  Waiting for the other player"), Address);
+		}
+		if (!GetDefault<ULanguageExchangeMultiplayerSettings>()->IsRemoteView())
 		{
 			return FText::Format(LOCTEXT("Connected", "Connected: {0} players  |  A: recenter"), GetPlayerCount());
 		}
-		return FText::Format(LOCTEXT("Waiting", "Hosting at {0}  |  Waiting for the other player"), Address);
+		return State == ELanguageExchangeSessionState::Hosting
+			? LOCTEXT("Streaming", "Connected  |  Your partner sees your camera")
+			: LOCTEXT("Viewing", "Connected  |  A: recenter the screen");
 	default:
 		checkNoEntry();
 		return FText::GetEmpty();
@@ -268,6 +275,13 @@ bool ULanguageExchangeSessionSubsystem::TryRecenterLocalPlayer() const
 {
 	using namespace LanguageExchange::Multiplayer;
 
+	// In remote view nobody shares a room; the viewer's screen comes in front of them instead (see OnRecenter)
+	if (GetDefault<ULanguageExchangeMultiplayerSettings>()->IsRemoteView())
+	{
+		OnRecenter.Broadcast();
+		return true;
+	}
+
 	const APlayerController* const PlayerController = GetGameInstance()->GetFirstLocalPlayerController();
 	ALanguageExchangePlayerPawn* const PlayerPawn =
 		IsValid(PlayerController) ? Cast<ALanguageExchangePlayerPawn>(PlayerController->GetPawn()) : nullptr;
@@ -280,6 +294,7 @@ bool ULanguageExchangeSessionSubsystem::TryRecenterLocalPlayer() const
 	const double Side = PlayerController->GetNetMode() == NM_Client ? 1.0 : -1.0;
 	const FVector HeadLocation(Side * StartDistanceCentimeters, 0.0, 0.0);
 	PlayerPawn->MoveHeadTo(HeadLocation, -HeadLocation);
+	OnRecenter.Broadcast();
 	return true;
 }
 

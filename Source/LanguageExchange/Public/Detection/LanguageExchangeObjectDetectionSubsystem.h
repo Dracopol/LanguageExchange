@@ -4,6 +4,7 @@
 #include "Async/Future.h"
 #include "Detection/LanguageExchangeDetection.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UI/LanguageExchangeCameraView.h"
 #include "LanguageExchangeObjectDetectionSubsystem.generated.h"
 
 class ULanguageExchangeCameraSource;
@@ -22,8 +23,9 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnDetectionsChange, TConstArrayView<FLangua
 // Runs object detection on the camera image a few times per second in game and PIE worlds.
 // The camera is the headset's passthrough camera when a headset is active (on the Quest, or over Link), otherwise a
 // webcam; the model runs on an NNE CPU runtime. Settings: Project Settings > LanguageExchange > Object Detection.
+// Off for a remote viewer (see ULanguageExchangeMultiplayerSettings), who sees the host's detections instead.
 UCLASS()
-class ULanguageExchangeObjectDetectionSubsystem : public UTickableWorldSubsystem
+class ULanguageExchangeObjectDetectionSubsystem : public UTickableWorldSubsystem, public ILanguageExchangeCameraView
 {
 	GENERATED_BODY()
 
@@ -55,6 +57,18 @@ public:
 	float GetInferenceMilliseconds() const { return InferenceMilliseconds; }
 	// Empty once the camera and the model are running
 	FText GetStatusText() const;
+
+	// The pose of the camera when the latest image was taken (headset camera only), and the world ray through a point
+	// of an image taken from a given pose (see ULanguageExchangeCameraSource)
+	bool TryGetCameraPose(FTransform& OutCameraPose) const;
+	bool TryGetImageRay(const FVector2D& NormalizedImagePoint, const FTransform& CameraPose, FVector& OutOrigin,
+		FVector& OutDirection) const;
+
+	// The camera image and detections, for the 2D overlay
+	virtual UTexture* GetViewTexture() const override;
+	virtual FIntPoint GetViewSizePixels() const override;
+	virtual TConstArrayView<FLanguageExchangeDetection> GetViewDetections() const override;
+	virtual FText GetViewStatusText() const override;
 
 protected:
 	// Setup
