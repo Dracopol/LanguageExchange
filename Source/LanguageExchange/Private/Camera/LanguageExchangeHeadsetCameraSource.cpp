@@ -1,6 +1,8 @@
 #include "Camera/LanguageExchangeHeadsetCameraSource.h"
 
 #include "Detection/LanguageExchangeDetectionSettings.h"
+#include "Engine/Engine.h"
+#include "IXRTrackingSystem.h"
 #include "LanguageExchange.h"
 #include "MRUKPassthroughCameraAccess.h"
 
@@ -83,11 +85,14 @@ bool ULanguageExchangeHeadsetCameraSource::TryGetCameraPose(FTransform& OutCamer
 		return false;
 	}
 
-	// MRUK returns the pose at the time the latest camera image was taken
+	// MRUK returns the pose at the time the latest camera image was taken, in tracking space; the world moves the
+	// tracking space when the player recenters
 	FVector Position;
 	FQuat Orientation;
 	CameraAccess->GetCameraPose(Position, Orientation);
-	OutCameraPose = FTransform(Orientation, Position);
+	const FTransform TrackingToWorld =
+		GEngine->XRSystem.IsValid() ? GEngine->XRSystem->GetTrackingToWorldTransform() : FTransform::Identity;
+	OutCameraPose = FTransform(Orientation, Position) * TrackingToWorld;
 	return true;
 }
 

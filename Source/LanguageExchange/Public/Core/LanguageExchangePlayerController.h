@@ -8,6 +8,8 @@ class ALanguageExchangeDetectionLabels;
 class ALanguageExchangePointer;
 class ULanguageExchangeDetectionWidget;
 
+// The local player's session: with a headset, mixed reality (passthrough, depth sensing), detection labels in the room
+// and pointing; without one, the 2D detection overlay (webcam test on PC). Each machine only sets up its own player.
 UCLASS()
 class ALanguageExchangePlayerController : public APlayerController
 {
@@ -21,8 +23,21 @@ protected:
 	// Setup
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void SetupInputComponent() override;
 
 private:
+	// Event handlers
+
+	// A on the right controller (H on a keyboard), B (J): hosting and joining (see ULanguageExchangeSessionSubsystem)
+	void HandlePrimaryPress();
+	void HandleSecondaryPress();
+
+	// Functions
+	void StartMixedReality() const;
+	void StartPassthrough() const;
+	void StartDepthSensing() const;
+	void StopDepthSensing() const;
+
 	// Settings
 	UPROPERTY(EditDefaultsOnly, Category = "LanguageExchange|UI")
 	TSubclassOf<ULanguageExchangeDetectionWidget> DetectionWidgetClass;

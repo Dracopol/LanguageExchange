@@ -1,7 +1,7 @@
 #include "Pointing/LanguageExchangePointer.h"
 
 #include "Camera/PlayerCameraManager.h"
-#include "Components/WidgetComponent.h"
+#include "Core/LanguageExchangePlayerPawn.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -11,8 +11,8 @@
 #include "IXRTrackingSystem.h"
 #include "MRUtilityKitSubsystem.h"
 #include "OculusXRInputFunctionLibrary.h"
+#include "Pointing/LanguageExchangeBeamComponent.h"
 #include "UI/LanguageExchangeDetectionLabels.h"
-#include "UI/LanguageExchangeFillWidget.h"
 
 ALanguageExchangePointer::ALanguageExchangePointer()
 {
@@ -22,10 +22,11 @@ ALanguageExchangePointer::ALanguageExchangePointer()
 	RootSceneComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(RootSceneComponent);
 
-	LeftBeamComponent = CreateFillComponent(TEXT("LeftBeam"));
-	RightBeamComponent = CreateFillComponent(TEXT("RightBeam"));
-	LeftEndComponent = CreateFillComponent(TEXT("LeftEnd"));
-	RightEndComponent = CreateFillComponent(TEXT("RightEnd"));
+	LeftBeamComponent = CreateDefaultSubobject<ULanguageExchangeBeamComponent>(TEXT("LeftBeam"));
+	LeftBeamComponent->SetupAttachment(RootSceneComponent);
+
+	RightBeamComponent = CreateDefaultSubobject<ULanguageExchangeBeamComponent>(TEXT("RightBeam"));
+	RightBeamComponent->SetupAttachment(RootSceneComponent);
 }
 
 void ALanguageExchangePointer::Tick(const float DeltaSeconds)
@@ -34,41 +35,22 @@ void ALanguageExchangePointer::Tick(const float DeltaSeconds)
 
 	ALanguageExchangeDetectionLabels* const Labels = DetectionLabels.Get();
 	TArray<int32, TInlineAllocator<2>> PointedLabelIds;
-	for (const EControllerHand Hand : { EControllerHand::Left, EControllerHand::Right })
-	{
-		UWidgetComponent* const Beam = Hand == EControllerHand::Left ? LeftBeamComponent : RightBeamComponent;
-		UWidgetComponent* const End = Hand == EControllerHand::Left ? LeftEndComponent : RightEndComponent;
+	const FLanguageExchangePointerRay LeftRay = ComputePointerRay(EControllerHand::Left, Labels, PointedLabelIds);
+	const FLanguageExchangePointerRay RightRay = ComputePointerRay(EControllerHand::Right, Labels, PointedLabelIds);
 
-		FVector Origin;
-		FVector Direction;
-		if (!TryGetPointerRay(Hand, Origin, Direction))
-		{
-			Beam->SetVisibility(false);
-			End->SetVisibility(false);
-			continue;
-		}
-
-		// The beam ends on the shown object it points at, else on the real surface it hits, else in the air
-		int32 PointedLabelId = INDEX_NONE;
-		double ObjectDistance = 0.0;
-		if (Labels != nullptr && Labels->TryFindPointedLabel(Origin, Direction, PointedLabelId, ObjectDistance))
-		{
-			PointedLabelIds.Add(PointedLabelId);
-			ShowBeam(Beam, End, Origin, Direction, ObjectDistance, true);
-		}
-		else if (const TOptional<double> SurfaceDistance = TraceSurfaceCentimeters(Origin, Direction))
-		{
-			ShowBeam(Beam, End, Origin, Direction, SurfaceDistance.GetValue(), true);
-		}
-		else
-		{
-			ShowBeam(Beam, End, Origin, Direction, UnendedBeamLengthCentimeters, false);
-		}
-	}
+	const FVector ViewLocation = GetViewLocation();
+	LeftBeamComponent->ShowBeam(LeftRay, ViewLocation);
+	RightBeamComponent->ShowBeam(RightRay, ViewLocation);
 
 	if (Labels != nullptr)
 	{
 		Labels->SetPointedLabels(PointedLabelIds);
+	}
+
+	// Shared with the other players
+	if (ALanguageExchangePlayerPawn* const PlayerPawn = GetPlayerPawn())
+	{
+		PlayerPawn->SetLocalPointerRays(LeftRay, RightRay);
 	}
 }
 
@@ -77,19 +59,39 @@ void ALanguageExchangePointer::SetDetectionLabels(ALanguageExchangeDetectionLabe
 	DetectionLabels = InDetectionLabels;
 }
 
-void ALanguageExchangePointer::BeginPlay()
+FLanguageExchangePointerRay ALanguageExchangePointer::ComputePointerRay(const EControllerHand Hand,
+	const ALanguageExchangeDetectionLabels* const Labels, TArray<int32, TInlineAllocator<2>>& OutPointedLabelIds) const
 {
-	Super::BeginPlay();
+	FLanguageExchangePointerRay Ray;
+	FVector Origin;
+	FVector Direction;
+	if (!TryGetPointerRay(Hand, Origin, Direction))
+	{
+		return Ray;
+	}
+	Ray.bIsPointing = true;
+	Ray.Origin = Origin;
+	Ray.Direction = Direction;
 
-	// Beams start at their bottom edge (the hand) and run up the widget; dots are centred on the hit
-	for (UWidgetComponent* const Beam : { LeftBeamComponent.Get(), RightBeamComponent.Get() })
+	// The beam ends on the shown object it points at, else on the real surface it hits, else in the air
+	int32 PointedLabelId = INDEX_NONE;
+	double ObjectDistance = 0.0;
+	if (Labels != nullptr && Labels->TryFindPointedLabel(Origin, Direction, PointedLabelId, ObjectDistance))
 	{
-		SetUpFillComponent(Beam, BeamSizePixels, FVector2D(0.5, 1.0), BeamColor, false);
+		OutPointedLabelIds.Add(PointedLabelId);
+		Ray.LengthCentimeters = static_cast<float>(ObjectDistance);
+		Ray.bHasEnd = true;
 	}
-	for (UWidgetComponent* const End : { LeftEndComponent.Get(), RightEndComponent.Get() })
+	else if (const TOptional<double> SurfaceDistance = TraceSurfaceCentimeters(Origin, Direction))
 	{
-		SetUpFillComponent(End, EndSizePixels, FVector2D(0.5, 0.5), EndColor, true);
+		Ray.LengthCentimeters = static_cast<float>(SurfaceDistance.GetValue());
+		Ray.bHasEnd = true;
 	}
+	else
+	{
+		Ray.LengthCentimeters = UnendedBeamLengthCentimeters;
+	}
+	return Ray;
 }
 
 bool ALanguageExchangePointer::TryGetPointerRay(const EControllerHand Hand, FVector& OutOrigin,
@@ -139,33 +141,6 @@ TOptional<double> ALanguageExchangePointer::TraceSurfaceCentimeters(const FVecto
 	return FVector::Distance(Origin, Hit.point);
 }
 
-void ALanguageExchangePointer::ShowBeam(UWidgetComponent* const Beam, UWidgetComponent* const End,
-	const FVector& Origin, const FVector& Direction, const double LengthCentimeters, const bool bShowEnd) const
-{
-	// A thin strip from the hand along the ray (the widget's up axis), turned around the ray to face the eyes
-	const FVector ViewLocation = GetViewLocation();
-	FVector TowardView = FVector::VectorPlaneProject(ViewLocation - Origin, Direction);
-	if (TowardView.SizeSquared() < UE_KINDA_SMALL_NUMBER)
-	{
-		TowardView = FVector::VectorPlaneProject(FVector::UpVector, Direction);
-	}
-	Beam->SetWorldLocationAndRotation(Origin, FRotationMatrix::MakeFromXZ(TowardView, Direction).ToQuat());
-	Beam->SetWorldScale3D(
-		FVector(1.0, BeamWidthCentimeters / BeamSizePixels.X, LengthCentimeters / BeamSizePixels.Y));
-	Beam->SetVisibility(true);
-
-	End->SetVisibility(bShowEnd);
-	if (bShowEnd)
-	{
-		// Faces the eyes and keeps its apparent size
-		const FVector EndLocation = Origin + Direction * LengthCentimeters;
-		const FVector ToView = ViewLocation - EndLocation;
-		End->SetWorldLocationAndRotation(EndLocation, FRotationMatrix::MakeFromX(ToView).ToQuat());
-		const double EndSizeCentimeters = EndSizeAtOneMeterCentimeters * ToView.Size() / 100.0;
-		End->SetWorldScale3D(FVector(EndSizeCentimeters / EndSizePixels.X));
-	}
-}
-
 FVector ALanguageExchangePointer::GetViewLocation() const
 {
 	// The owner is the local player controller, which spawns the pointer
@@ -178,35 +153,14 @@ FVector ALanguageExchangePointer::GetViewLocation() const
 	return PlayerController->PlayerCameraManager->GetCameraLocation();
 }
 
+ALanguageExchangePlayerPawn* ALanguageExchangePointer::GetPlayerPawn() const
+{
+	const APlayerController* const PlayerController = Cast<APlayerController>(GetOwner());
+	return IsValid(PlayerController) ? Cast<ALanguageExchangePlayerPawn>(PlayerController->GetPawn()) : nullptr;
+}
+
 UMRUKSubsystem* ALanguageExchangePointer::GetMixedRealitySubsystem() const
 {
 	const UGameInstance* const GameInstance = GetGameInstance();
 	return IsValid(GameInstance) ? GameInstance->GetSubsystem<UMRUKSubsystem>() : nullptr;
-}
-
-UWidgetComponent* ALanguageExchangePointer::CreateFillComponent(const FName& Name)
-{
-	// Placed in the room each frame; hidden while its hand doesn't point
-	UWidgetComponent* const Component = CreateDefaultSubobject<UWidgetComponent>(Name);
-	Component->SetupAttachment(RootSceneComponent);
-	Component->SetAbsolute(true, true, true);
-	Component->SetWidgetSpace(EWidgetSpace::World);
-	Component->SetWidgetClass(ULanguageExchangeFillWidget::StaticClass());
-	Component->SetBlendMode(EWidgetBlendMode::Transparent);
-	Component->SetTwoSided(true);
-	Component->SetVisibility(false);
-	return Component;
-}
-
-void ALanguageExchangePointer::SetUpFillComponent(UWidgetComponent* const Component, const FIntPoint& SizePixels,
-	const FVector2D& Pivot, const FLinearColor& Color, const bool bIsRound) const
-{
-	Component->SetDrawSize(FVector2D(SizePixels));
-	Component->SetPivot(Pivot);
-	Component->InitWidget();
-	if (ULanguageExchangeFillWidget* const FillWidget =
-		Cast<ULanguageExchangeFillWidget>(Component->GetUserWidgetObject()))
-	{
-		FillWidget->SetFill(Color, bIsRound);
-	}
 }

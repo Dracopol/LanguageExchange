@@ -36,6 +36,8 @@ public class LanguageExchange : ModuleRules
 			"OculusXRPassthrough",
 			"RenderCore",
 			"RHI",
+			// LAN discovery
+			"Sockets",
 			"Slate",
 			"SlateCore",
 			"XRBase",

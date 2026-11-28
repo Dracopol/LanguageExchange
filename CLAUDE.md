@@ -78,6 +78,43 @@ Planned pieces:
    `HandTrackingSupport=ControllersAndHands` (adds hand tracking to the Quest manifest). Tested over Link: works.
    Next: select by pinch or dwell, then detect on a crop around the pointed point; the word list.
 
+### Multiplayer (branch `feature/multiplayer`; step 4's selection waits for the interaction design)
+
+Plan: 1. connect two players and share their presence; 2. share the room (Meta's Colocation Discovery: the host
+advertises, the other headset discovers it and joins; a shared spatial anchor, shared with the session's group, aligns
+both coordinate systems; needs Quest builds on both headsets and Enhanced Spatial Services on in both); 3. shared game
+state (selected object, word, check), after the interaction design. Test devices: two Quest 3s, same home Wi-Fi.
+Part 1 (done in code):
+- Unreal replication, listen server. `ULanguageExchangeSessionSubsystem` (game instance subsystem; modelled on the
+  user's Unity project `C:\Unity\Mutliplayer test`, `LanSession.cs` / `LanDiscovery.cs`): A on the right controller
+  (H on a keyboard) hosts: the running level starts listening (`UWorld::Listen`, port 7777, no reload); B (J) joins:
+  `FLanDiscovery` sends a UDP search (port 47810) as a broadcast and to every address of the /24 subnet, the host
+  answers, the joiner `ClientTravel`s to it. While connected, A recenters (`MoveHeadTo`: host 1.5 m on one side of
+  the origin, guest on the other, facing each other; a rough stand-in for anchors); also done on host and join.
+  A one-line status floats low in the view (`StatusComponent` on the pawn). Buttons come from legacy action mappings
+  `Primary` / `Secondary` in `DefaultInput.ini` (OpenXR builds its actions from them while there are no Enhanced Input
+  mapping contexts). `-LanRole=host` / `-LanRole=join` start right away (tests). The game mode spawns a pawn per
+  player at the origin (no player start). MRUK's camera pose is in tracking space: `TryGetCameraPose` applies the
+  tracking-to-world transform (it moves when recentering).
+- `ALanguageExchangePlayerPawn` replicates (movement off; it stays at the tracking origin) and shares
+  `FLanguageExchangePlayerPresence` (head location, both `FLanguageExchangePointerRay`s, world space): the locally
+  controlled pawn sends it 30 times a second (`ServerSetPresence`, unreliable); it replicates with `COND_SkipOwner`.
+  Other machines show it as blue beams and a blue dot 25 cm above the head (`ShowRemotePresence`; a listen server
+  calls it from the RPC, clients from the replication notification). `bIsKnown` makes the first update differ from
+  the default (a player without a headset has the head exactly at the origin, which otherwise never replicates).
+- The local pointer gives its rays to the pawn (`SetLocalPointerRays`). Beams are drawn by
+  `ULanguageExchangeBeamComponent` (strip and dot), used by both the pointer and the pawn.
+- Passthrough, tracking origin and depth sensing moved from the pawn to the player controller
+  (`StartMixedReality`, local controller only): every machine also has the other players' pawns.
+- PC test without headsets: two game processes, `UnrealEditor.exe <uproject> -LanRole=host -game -nohmd -windowed`
+  and `... -LanRole=join ...`; both logs show "Session: Joined" / "Showing another player" (tested: works).
+- Quest serials: `2G0YC5ZGB900SB` (the original headset) and `2G0YC5ZGB900WS`. Install on one with
+  `RunUAT BuildCookRun ... -skipbuild -skipcook -skipstage -deploy -NoObbs -device=<serial>`.
+Later: remote play (different networks): needs a relay/NAT traversal service (Meta Platform SDK or Epic Online
+Services P2P; the launcher engine can't build dedicated servers), voice chat, possibly video of the room (camera
+images leave the headset) and the partner's hands as virtual hands. The replicated game state carries over; only the
+connection layer and the room sharing change.
+
 ### Testing over Link (instead of building for the Quest)
 
 Works: passthrough, the headset camera (640 x 480) and detection on the PC (~50 ms), labels in the room.
