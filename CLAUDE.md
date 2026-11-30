@@ -17,7 +17,9 @@ Planned pieces:
 - Selection by hand-tracking pointing ray, or by head direction (Quest 3 has no eye tracking).
 - A curated word list per object class and language (not live machine translation).
 - Multiplayer in the same room: Unreal replication + Meta shared spatial anchors (colocation).
-- Later: speech recognition to check the spoken word.
+- Later, optional: a pronunciation check next to the partner's check. Plain speech-to-text mishears learners'
+  accents (trained on fluent speakers) and would wrongly say "wrong"; since the expected word is known, use
+  pronunciation assessment (e.g. Azure Pronunciation Assessment), with lenient thresholds.
 
 ## Project setup
 
