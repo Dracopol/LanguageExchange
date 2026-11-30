@@ -51,7 +51,7 @@ was found with at least 60% confidence:
 | YOLO11s, 640 px | 435 ms | 51 | 53 | 83 | 9 |
 | **YOLO11s, 320 px (chosen)** | **119 ms** | **49** | **51** | **65** | **2** |
 
-YOLO11s at 320 px is close to 640 px on everyday objects at a quarter of the time. It loses small objects; the plan is
+YOLO11s at 320 px is close to 640 px on cups and bottles at a quarter of the time. It loses small objects; the plan is
 to detect on a zoomed-in crop around where the player points. The app holds 72 FPS while detecting.
 
 ## Not done yet
